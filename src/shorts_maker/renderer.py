@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import subprocess
+import tempfile
 from pathlib import Path
 from typing import Callable
 
@@ -37,6 +38,7 @@ def _render_with_ffmpeg_filter(
     mode: FramingMode,
     ass_path: Path | None,
     config: ShortsConfig,
+    on_progress: ProgressCallback | None = None,
 ) -> None:
     """Fast single-pass FFmpeg render for blur_bg or static center crop modes."""
     ffmpeg, _ = ensure_ffmpeg()
@@ -44,11 +46,15 @@ def _render_with_ffmpeg_filter(
     duration = max(0.2, clip.end - clip.start)
 
     if mode == "blur_bg":
+        # Blur at quarter resolution then upscale: visually smooth and ~10-15x faster on CPU/mobile.
+        bw = max(64, (tw // 4) - ((tw // 4) % 2))
+        bh = max(64, (th // 4) - ((th // 4) % 2))
         fg_and_bg = (
             f"[0:v]split=2[bg][fg];"
-            f"[bg]scale={tw}:{th}:force_original_aspect_ratio=increase,"
-            f"crop={tw}:{th},boxblur=luma_radius=24:luma_power=2,"
-            f"eq=brightness=-0.10:saturation=1.15[bg2];"
+            f"[bg]scale={bw}:{bh}:force_original_aspect_ratio=increase:flags=fast_bilinear,"
+            f"crop={bw}:{bh},boxblur=luma_radius=6:luma_power=2,"
+            f"eq=brightness=-0.10:saturation=1.15,"
+            f"scale={tw}:{th}:flags=fast_bilinear[bg2];"
             f"[fg]scale={tw}:{th}:force_original_aspect_ratio=decrease[fg2];"
             f"[bg2][fg2]overlay=(W-w)/2:(H-h)/2,setsar=1"
         )
@@ -69,6 +75,9 @@ def _render_with_ffmpeg_filter(
         "-y",
         "-v",
         "error",
+        "-nostats",
+        "-progress",
+        "pipe:1",
         "-ss",
         f"{clip.start:.3f}",
         "-t",
@@ -97,9 +106,35 @@ def _render_with_ffmpeg_filter(
     cmd += _build_audio_filter(video.has_audio, config.normalize_audio)
     cmd += [str(output_path)]
 
-    proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
-    if proc.returncode != 0:
-        raise RuntimeError(f"FFmpeg render failed: {proc.stderr.strip()}")
+    with tempfile.TemporaryFile(mode="w+b") as stderr_file:
+        proc = subprocess.Popen(
+            cmd,
+            stdout=subprocess.PIPE,
+            stderr=stderr_file,
+            text=True,
+            bufsize=1,
+        )
+        last_pct = -1
+        total_us = max(1.0, duration * 1_000_000.0)
+        if proc.stdout is not None:
+            for raw_line in proc.stdout:
+                line = raw_line.strip()
+                if line.startswith("out_time_us=") or line.startswith("out_time_ms="):
+                    val_str = line.split("=", 1)[1].strip()
+                    if val_str.isdigit():
+                        frac = min(0.99, int(val_str) / total_us)
+                        pct_int = int(frac * 100)
+                        if on_progress and pct_int >= last_pct + 2:
+                            last_pct = pct_int
+                            on_progress(
+                                f"Rendering Short #{clip.index} ({mode})… {pct_int}%",
+                                frac,
+                            )
+        ret = proc.wait()
+        if ret != 0:
+            stderr_file.seek(0)
+            err_msg = stderr_file.read().decode("utf-8", errors="replace").strip()
+            raise RuntimeError(f"FFmpeg render failed: {err_msg}")
 
 
 def _render_with_dynamic_face_crop(
@@ -266,7 +301,7 @@ def render_short_clip(
             return "smart_face", None, track.face_coverage
 
         if on_progress:
-            on_progress(f"Rendering Short #{clip.index} ({track.mode_used})…", 0.5)
+            on_progress(f"Rendering Short #{clip.index} ({track.mode_used})…", 0.0)
         _render_with_ffmpeg_filter(
             video,
             clip,
@@ -274,11 +309,12 @@ def render_short_clip(
             mode=track.mode_used,
             ass_path=ass_path,
             config=config,
+            on_progress=on_progress,
         )
         return track.mode_used, track.fallback_reason, track.face_coverage
 
     if on_progress:
-        on_progress(f"Rendering Short #{clip.index} ({config.framing})…", 0.5)
+        on_progress(f"Rendering Short #{clip.index} ({config.framing})…", 0.0)
     _render_with_ffmpeg_filter(
         video,
         clip,
@@ -286,5 +322,6 @@ def render_short_clip(
         mode=config.framing,
         ass_path=ass_path,
         config=config,
+        on_progress=on_progress,
     )
     return config.framing, None, 0.0

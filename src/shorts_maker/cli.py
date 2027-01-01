@@ -61,16 +61,24 @@ def _cmd_make(args: argparse.Namespace) -> int:
         prefer_youtube_subs=not args.force_whisper,
         normalize_audio=not args.no_loudnorm,
         keep_source_video=args.keep_source,
+        ffmpeg_preset=args.preset,
     )
 
     last_line_len = 0
 
     def _progress(stage: str, message: str, pct: float) -> None:
         nonlocal last_line_len
-        bar_w = 24
-        filled = int(round(pct * bar_w))
-        bar = "#" * filled + "-" * (bar_w - filled)
-        line = f"[{bar}] {int(pct * 100):3d}% | {stage:<10s} | {message}"
+        cols = shutil.get_terminal_size((80, 24)).columns
+        if cols < 64:
+            line = f"{int(pct * 100):3d}% | {stage}: {message}"
+        else:
+            bar_w = 18
+            filled = int(round(pct * bar_w))
+            bar = "#" * filled + "-" * (bar_w - filled)
+            line = f"[{bar}] {int(pct * 100):3d}% | {stage:<10s} | {message}"
+        max_w = max(20, cols - 1)
+        if len(line) > max_w:
+            line = line[: max_w - 1] + "…"
         pad = max(0, last_line_len - len(line))
         sys.stdout.write(f"\r{line}{' ' * pad}")
         sys.stdout.flush()
@@ -159,6 +167,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_make.add_argument("--transcript", default=None, help="Optional path to a transcript JSON file")
     p_make.add_argument("--no-loudnorm", action="store_true", help="Skip EBU R128 loudness normalization")
     p_make.add_argument("--keep-source", action="store_true", help="Save a copy of the downloaded source video")
+    p_make.add_argument(
+        "--preset",
+        choices=["ultrafast", "superfast", "veryfast", "fast", "medium"],
+        default="veryfast",
+        help="FFmpeg x264 speed preset (default: veryfast; use ultrafast on phones)",
+    )
     p_make.set_defaults(func=_cmd_make)
 
     # serve

@@ -147,7 +147,7 @@ class ShortsConfig:
     face_ema_alpha: float = 0.22
     face_min_coverage: float = 0.20
     crf: int = 21
-    ffmpeg_preset: str = "medium"
+    ffmpeg_preset: str = "veryfast"
 
     def __post_init__(self) -> None:
         self.output_dir = Path(self.output_dir)
