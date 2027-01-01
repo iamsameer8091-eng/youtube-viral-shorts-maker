@@ -1,0 +1,189 @@
+name: Make Viral Shorts
+
+on:
+  workflow_dispatch:
+    inputs:
+      youtube_url:
+        description: "YouTube Video URL (paste full link)"
+        required: true
+        type: string
+      clips:
+        description: "Number of Shorts to generate"
+        required: false
+        default: "3"
+        type: choice
+        options:
+          - "1"
+          - "2"
+          - "3"
+          - "4"
+          - "5"
+      framing:
+        description: "9:16 Vertical Framing Mode"
+        required: false
+        default: "smart_face"
+        type: choice
+        options:
+          - smart_face
+          - blur_bg
+          - center
+      caption_style:
+        description: "Animated Caption Style"
+        required: false
+        default: "viral_pop"
+        type: choice
+        options:
+          - viral_pop
+          - clean_box
+          - mint_karaoke
+          - minimal
+      language:
+        description: "Video Language"
+        required: false
+        default: "auto"
+        type: choice
+        options:
+          - auto
+          - en
+          - hi
+      whisper_model:
+        description: "Whisper AI Model (base = fast & balanced)"
+        required: false
+        default: "base"
+        type: choice
+        options:
+          - tiny
+          - base
+          - small
+          - medium
+      min_duration:
+        description: "Minimum clip length (seconds)"
+        required: false
+        default: "15"
+        type: string
+      max_duration:
+        description: "Maximum clip length (seconds)"
+        required: false
+        default: "58"
+        type: string
+      captions_enabled:
+        description: "Burn animated word-by-word captions"
+        required: false
+        default: true
+        type: boolean
+      force_whisper:
+        description: "Always run Whisper (ignore YouTube captions)"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  generate-shorts:
+    name: Generate Vertical Shorts
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: pyproject.toml
+
+      - name: Install FFmpeg and caption fonts
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg fonts-dejavu-core fonts-liberation fonts-lohit-deva
+
+      - name: Install YouTube Viral Shorts Maker
+        run: |
+          python -m pip install --upgrade pip -q
+          pip install -q .
+          pip install -q --upgrade yt-dlp
+          viral-shorts doctor
+
+      - name: Generate Viral Shorts
+        env:
+          YOUTUBE_URL: ${{ inputs.youtube_url }}
+          CLIPS: ${{ inputs.clips }}
+          FRAMING: ${{ inputs.framing }}
+          CAPTION_STYLE: ${{ inputs.caption_style }}
+          LANG_CODE: ${{ inputs.language }}
+          WHISPER_MODEL: ${{ inputs.whisper_model }}
+          MIN_DURATION: ${{ inputs.min_duration }}
+          MAX_DURATION: ${{ inputs.max_duration }}
+          CAPTIONS_ENABLED: ${{ inputs.captions_enabled }}
+          FORCE_WHISPER: ${{ inputs.force_whisper }}
+        run: |
+          set -euo pipefail
+          ARGS=(
+            "$YOUTUBE_URL"
+            -o outputs
+            -n "$CLIPS"
+            --framing "$FRAMING"
+            --style "$CAPTION_STYLE"
+            --model "$WHISPER_MODEL"
+            --min-duration "$MIN_DURATION"
+            --max-duration "$MAX_DURATION"
+          )
+
+          if [ "$LANG_CODE" != "auto" ]; then
+            ARGS+=(--language "$LANG_CODE")
+          fi
+          if [ "$CAPTIONS_ENABLED" != "true" ]; then
+            ARGS+=(--no-captions)
+          fi
+          if [ "$FORCE_WHISPER" = "true" ]; then
+            ARGS+=(--force-whisper)
+          fi
+
+          viral-shorts make "${ARGS[@]}"
+
+          # Gather outputs cleanly into a flat folder for easy download on mobile
+          mkdir -p shorts_artifact
+          find outputs -maxdepth 2 -type f \( -name "*.mp4" -o -name "*.srt" -o -name "manifest.json" \) -exec cp {} shorts_artifact/ \;
+          ls -lh shorts_artifact/
+
+      - name: Write run summary
+        if: success()
+        run: |
+          python3 - <<'EOF'
+          import json
+          from pathlib import Path
+
+          manifest_path = Path("shorts_artifact/manifest.json")
+          summary_lines = ["## Generated Viral Shorts\n"]
+          if manifest_path.exists():
+              data = json.loads(manifest_path.read_text(encoding="utf-8"))
+              summary_lines.append(f"**Source:** {data.get('title', 'Video')} ({data.get('source_duration', 0):.1f}s)\n")
+              summary_lines.append(f"**Language:** `{data.get('language', 'auto')}`\n")
+              summary_lines.append("| # | Title | Time | Score | Framing | File |")
+              summary_lines.append("|---|---|---|---|---|---|")
+              for c in data.get("clips", []):
+                  summary_lines.append(
+                      f"| {c['index']} | {c['title']} | {c['start']:.1f}s–{c['end']:.1f}s ({c['duration']:.1f}s) | "
+                      f"**{c['score']:.1f}/100** | `{c['framing_used']}` | `{c['video_file']}` |"
+                  )
+              summary_lines.append("\nTap **Artifacts** below to download the `.mp4` Shorts ZIP to your phone.")
+          else:
+              summary_lines.append("Completed! Check **Artifacts** below to download your generated files.")
+
+          with open(Path("/dev/null") if "GITHUB_STEP_SUMMARY" not in __import__("os").environ else __import__("os").environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
+              f.write("\n".join(summary_lines) + "\n")
+          EOF
+
+      - name: Upload generated Shorts
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: viral-shorts-${{ github.run_number }}
+          path: shorts_artifact/
+          retention-days: 7
+          if-no-files-found: error

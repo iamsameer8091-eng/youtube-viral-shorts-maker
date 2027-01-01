@@ -79,6 +79,16 @@ viral-shorts doctor
 
 ## Usage
 
+### 0. Phone se use karein (No PC needed — GitHub Mobile App)
+
+1. Apne phone ke **GitHub app** mein ye repo kholein.
+2. **`Actions`** tab par tap karein.
+3. **`Make Viral Shorts`** select karein → **`Run workflow`** dabayein.
+4. **YouTube Video URL** paste karein (aur chahein to clips count, framing, caption style, language chunein) → **`Run workflow`** par tap karein.
+5. Job complete hone par (`✅`) run kholein aur **`Artifacts`** mein **`viral-shorts-<number>`** par tap karke ready `.mp4` Shorts download kar lein!
+
+*(Artifact 7 days tak GitHub par download ke liye available rehta hai.)*
+
 ### 1. Web Studio Dashboard
 
 ```bash
