@@ -268,8 +268,15 @@ def download_youtube_video(
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
             info = ydl.extract_info(url.strip(), download=True)
     except Exception as exc:
+        err_text = str(exc)
+        if "confirm you" in err_text.lower() and "bot" in err_text.lower():
+            raise RuntimeError(
+                "YouTube blocked this cloud server with a bot verification check. "
+                "Please switch to the 'Upload Video' tab to upload an MP4 directly from your device, "
+                "or run the tool locally on your own computer/network where YouTube isn't blocked."
+            ) from exc
         raise RuntimeError(
-            f"Failed to download YouTube video. Verify the URL is public and accessible. Details: {exc}"
+            f"Failed to download YouTube video. Verify the URL is public and accessible. Details: {err_text}"
         ) from exc
 
     video_id = str(info.get("id") or "video")

@@ -291,7 +291,7 @@
       const ok = data.ready;
       els.envDot.className = `status-dot ${ok ? "ready" : "warn"}`;
       if (ok && data.mode === "cloud-lite") {
-        els.envLabel.textContent = "Ready · Cloud (FFmpeg + YT Captions)";
+        els.envLabel.textContent = "Cloud · Ready";
       } else {
         const parts = [
           deps.ffmpeg ? "FFmpeg" : "No FFmpeg",
