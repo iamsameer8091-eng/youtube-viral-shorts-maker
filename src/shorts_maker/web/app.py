@@ -47,9 +47,13 @@ def _check_env_status() -> dict[str, Any]:
         except ImportError:
             return False
 
+    has_ffmpeg = shutil.which("ffmpeg") is not None
+    if not has_ffmpeg and _has_mod("imageio_ffmpeg"):
+        has_ffmpeg = True
+
     return {
         "version": __version__,
-        "ffmpeg": shutil.which("ffmpeg") is not None,
+        "ffmpeg": has_ffmpeg,
         "ffprobe": shutil.which("ffprobe") is not None,
         "yt_dlp": _has_mod("yt_dlp"),
         "faster_whisper": _has_mod("faster_whisper"),
@@ -62,7 +66,10 @@ def _safe_filename(name: str) -> str:
 
 
 def create_app(output_dir: Path | None = None, uploads_dir: Path | None = None) -> FastAPI:
-    out_root = (output_dir or Path("outputs")).resolve()
+    import os
+
+    default_out = Path(os.environ.get("SHORTS_OUTPUT_DIR", "outputs"))
+    out_root = (output_dir or default_out).resolve()
     up_root = (uploads_dir or out_root / "_uploads").resolve()
     out_root.mkdir(parents=True, exist_ok=True)
     up_root.mkdir(parents=True, exist_ok=True)
@@ -164,8 +171,9 @@ def create_app(output_dir: Path | None = None, uploads_dir: Path | None = None) 
     @app.get("/api/health")
     def health() -> dict[str, Any]:
         env = _check_env_status()
-        ready = env["ffmpeg"] and env["ffprobe"] and env["opencv"]
-        return {"status": "ok" if ready else "degraded", "ready": ready, "dependencies": env}
+        ready = env["ffmpeg"] and env["yt_dlp"]
+        mode = "full" if (env["faster_whisper"] and env["opencv"]) else "cloud-lite"
+        return {"status": "ok" if ready else "degraded", "ready": ready, "mode": mode, "dependencies": env}
 
     @app.get("/api/presets")
     def presets() -> dict[str, Any]:

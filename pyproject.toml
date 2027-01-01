@@ -38,3 +38,6 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 shorts_maker = ["web/static/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

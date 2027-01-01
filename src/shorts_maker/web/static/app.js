@@ -290,12 +290,16 @@
       const deps = data.dependencies || {};
       const ok = data.ready;
       els.envDot.className = `status-dot ${ok ? "ready" : "warn"}`;
-      const parts = [
-        deps.ffmpeg ? "FFmpeg" : "No FFmpeg",
-        deps.faster_whisper ? "Whisper" : "No Whisper",
-        deps.opencv ? "OpenCV" : "No OpenCV",
-      ];
-      els.envLabel.textContent = ok ? `Ready · ${parts.join(" · ")}` : `Setup needed · ${parts.join(" · ")}`;
+      if (ok && data.mode === "cloud-lite") {
+        els.envLabel.textContent = "Ready · Cloud (FFmpeg + YT Captions)";
+      } else {
+        const parts = [
+          deps.ffmpeg ? "FFmpeg" : "No FFmpeg",
+          deps.faster_whisper ? "Whisper" : "No Whisper",
+          deps.opencv ? "OpenCV" : "No OpenCV",
+        ];
+        els.envLabel.textContent = ok ? `Ready · ${parts.join(" · ")}` : `Setup needed · ${parts.join(" · ")}`;
+      }
     } catch {
       els.envDot.className = "status-dot warn";
       els.envLabel.textContent = "Server unreachable";

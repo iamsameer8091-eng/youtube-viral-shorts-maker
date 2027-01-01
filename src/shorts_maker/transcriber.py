@@ -174,12 +174,14 @@ def transcribe_video(
 
     try:
         from faster_whisper import WhisperModel
-    except ImportError as exc:
+    except ImportError:
         if subtitle_fallback and Path(subtitle_fallback).exists():
-            return parse_subtitle_file(subtitle_fallback), "youtube-subs"
-        raise RuntimeError(
-            "faster-whisper is not installed. Run: pip install faster-whisper"
-        ) from exc
+            segs = parse_subtitle_file(subtitle_fallback)
+            if segs:
+                return segs, "youtube-subs"
+        if on_progress:
+            on_progress("No subtitles/Whisper available — using audio energy detection…", 1.0)
+        return [], "energy-only"
 
     device, compute_type = _detect_device_and_compute()
     if on_progress:

@@ -24,13 +24,20 @@ def is_youtube_url(source: str) -> bool:
     return bool(YOUTUBE_URL_RE.match(source.strip()))
 
 
-def ensure_ffmpeg() -> tuple[str, str]:
-    """Locate ffmpeg and ffprobe binaries or raise a helpful RuntimeError."""
+def ensure_ffmpeg() -> tuple[str, str | None]:
+    """Locate ffmpeg (or bundled imageio-ffmpeg) and optional ffprobe binary."""
     ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        try:
+            import imageio_ffmpeg
+
+            ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
+        except Exception:
+            ffmpeg = None
     ffprobe = shutil.which("ffprobe")
-    if not ffmpeg or not ffprobe:
+    if not ffmpeg:
         raise RuntimeError(
-            "FFmpeg / FFprobe not found on PATH. Install FFmpeg first:\n"
+            "FFmpeg not found on PATH. Install FFmpeg first:\n"
             "  Ubuntu/Debian: sudo apt-get install ffmpeg\n"
             "  macOS:         brew install ffmpeg\n"
             "  Windows:       winget install Gyan.FFmpeg"
@@ -55,6 +62,37 @@ def _parse_fps(rate_str: str | None) -> float:
         return 30.0
 
 
+def _probe_with_ffmpeg_stderr(ffmpeg: str, video_path: Path) -> tuple[int, int, float, float, bool]:
+    """Fallback metadata parser using `ffmpeg -i` stderr when ffprobe is unavailable."""
+    proc = subprocess.run([ffmpeg, "-i", str(video_path)], capture_output=True, text=True, check=False)
+    stderr = proc.stderr or ""
+
+    dur_match = re.search(r"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)", stderr)
+    if not dur_match:
+        raise RuntimeError(f"Could not determine video duration for: {video_path}")
+    duration = int(dur_match.group(1)) * 3600 + int(dur_match.group(2)) * 60 + float(dur_match.group(3))
+
+    video_line = next((ln for ln in stderr.splitlines() if "Video:" in ln), "")
+    if not video_line:
+        raise RuntimeError(f"No video stream found in: {video_path}")
+
+    res_match = re.search(r",\s*(\d{2,5})x(\d{2,5})\b", video_line)
+    if not res_match:
+        res_match = re.search(r"\b(\d{2,5})x(\d{2,5})\b", video_line)
+    width = int(res_match.group(1)) if res_match else 0
+    height = int(res_match.group(2)) if res_match else 0
+
+    fps_match = re.search(r"(\d+(?:\.\d+)?)\s*fps", video_line)
+    fps = float(fps_match.group(1)) if fps_match else 30.0
+
+    rot_match = re.search(r"displaymatrix:\s*rotation of\s*(-?\d+(?:\.\d+)?)\s*degrees", stderr)
+    if rot_match and int(abs(float(rot_match.group(1)))) in (90, 270):
+        width, height = height, width
+
+    has_audio = "Audio:" in stderr
+    return width, height, fps if fps > 0 else 30.0, duration, has_audio
+
+
 def probe_video(
     video_path: Path,
     *,
@@ -64,11 +102,27 @@ def probe_video(
     thumbnail_url: str | None = None,
     subtitle_path: Path | None = None,
 ) -> VideoInfo:
-    """Inspect a local video file using ffprobe and return structured VideoInfo."""
-    _, ffprobe = ensure_ffmpeg()
+    """Inspect a local video file using ffprobe (or ffmpeg stderr fallback) and return VideoInfo."""
+    ffmpeg, ffprobe = ensure_ffmpeg()
     video_path = Path(video_path)
     if not video_path.exists():
         raise FileNotFoundError(f"Video file not found: {video_path}")
+
+    if not ffprobe:
+        width, height, fps, duration, has_audio = _probe_with_ffmpeg_stderr(ffmpeg, video_path)
+        return VideoInfo(
+            path=video_path.resolve(),
+            title=title or video_path.stem.replace("_", " ").replace("-", " ").strip() or "Untitled Video",
+            duration=duration,
+            width=width,
+            height=height,
+            fps=fps,
+            has_audio=has_audio,
+            source_url=source_url,
+            uploader=uploader,
+            thumbnail_url=thumbnail_url,
+            subtitle_path=subtitle_path.resolve() if subtitle_path and subtitle_path.exists() else None,
+        )
 
     cmd = [
         ffprobe,
@@ -157,7 +211,7 @@ def download_youtube_video(
     on_progress: ProgressCallback | None = None,
 ) -> VideoInfo:
     """Download a YouTube video (and optionally captions) using yt-dlp."""
-    ensure_ffmpeg()
+    ffmpeg_bin, _ = ensure_ffmpeg()
     try:
         import yt_dlp
     except ImportError as exc:
@@ -192,6 +246,7 @@ def download_youtube_video(
             f"best[height<={max_height}][ext=mp4]/best"
         ),
         "merge_output_format": "mp4",
+        "ffmpeg_location": ffmpeg_bin,
         "outtmpl": str(work_dir / "%(id)s.%(ext)s"),
         "noplaylist": True,
         "quiet": True,
