@@ -207,7 +207,7 @@ def download_youtube_video(
     *,
     download_subs: bool = True,
     language: str | None = None,
-    max_height: int = 1080,
+    max_height: int = 720,
     on_progress: ProgressCallback | None = None,
 ) -> VideoInfo:
     """Download a YouTube video (and optionally captions) using yt-dlp."""
@@ -241,16 +241,21 @@ def download_youtube_video(
 
     ydl_opts: dict = {
         "format": (
+            f"best[height<={max_height}][ext=mp4]/"
             f"bestvideo[height<={max_height}][ext=mp4]+bestaudio[ext=m4a]/"
             f"bestvideo[height<={max_height}]+bestaudio/"
-            f"best[height<={max_height}][ext=mp4]/best"
+            f"best[height<={max_height}]/best"
         ),
         "merge_output_format": "mp4",
         "ffmpeg_location": ffmpeg_bin,
         "outtmpl": str(work_dir / "%(id)s.%(ext)s"),
         "noplaylist": True,
+        "retries": 5,
+        "fragment_retries": 5,
+        "file_access_retries": 3,
         "quiet": True,
         "no_warnings": True,
+        "noprogress": True,
         "progress_hooks": [_hook],
     }
 
