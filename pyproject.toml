@@ -1,0 +1,40 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "youtube-viral-shorts-maker"
+version = "1.0.0"
+description = "Free local YouTube to vertical 9:16 viral shorts generator with smart face tracking and animated captions."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.10"
+authors = [
+    { name = "iamsameer8091-eng" }
+]
+keywords = ["youtube", "shorts", "video", "ffmpeg", "whisper", "captions", "face-tracking"]
+dependencies = [
+    "fastapi>=0.110.0",
+    "uvicorn[standard]>=0.27.0",
+    "python-multipart>=0.0.9",
+    "yt-dlp>=2024.10.0",
+    "faster-whisper>=1.0.3",
+    "opencv-python-headless>=4.9.0,<5.0.0",
+    "numpy>=1.26.0",
+    "pydantic>=2.6.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0.0",
+    "httpx>=0.27.0",
+]
+
+[project.scripts]
+viral-shorts = "shorts_maker.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+shorts_maker = ["web/static/*"]

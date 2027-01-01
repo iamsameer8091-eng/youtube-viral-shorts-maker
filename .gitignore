@@ -1,0 +1,43 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+*.egg-info/
+dist/
+build/
+.venv/
+venv/
+env/
+
+# Tool outputs & temp downloads
+outputs/
+uploads/
+downloads/
+*.mp4
+*.mov
+*.mkv
+*.webm
+*.ass
+*.srt
+*.wav
+*.tmp
+
+# Models cache
+.cache/
+models/
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Environment & secrets
+.env
+.env.local
+
+# Testing
+.pytest_cache/
+.coverage
+htmlcov/
